@@ -284,7 +284,8 @@
                         <button id="copyScriptBtn" class="text-[10px] bg-slate-800 hover:bg-slate-700 text-emerald-400 px-2 py-1 rounded border border-emerald-500/30">複製腳本</button>
                     </div>
                     <pre id="scriptCodeBlock" class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-[10px] font-mono text-cyan-300 overflow-x-auto select-all max-h-36">function doGet(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  // 強制取得第一個工作表 (Tab 1)
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
   
   if (e && e.parameter && e.parameter.playerName) {
     if (sheet.getLastRow() === 0) {
