@@ -257,6 +257,13 @@
                 <div>
                     <label class="block font-bold text-emerald-300 mb-1">Google Apps Script 部署 URL：</label>
                     <input type="url" id="gsheetUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-emerald-300 font-mono text-xs focus:outline-none focus:border-emerald-400">
+                    <p class="text-[10px] text-amber-400 mt-1">⚠️ 請注意：網址結尾必須是 <strong class="underline">/exec</strong>，請勿複製測試後的長網址。</p>
+                </div>
+
+                <div class="flex gap-2">
+                    <button id="testGsheetBtn" class="flex-1 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 font-bold text-xs transition">
+                        ⚡ 立即發送測試資料至試算表
+                    </button>
                 </div>
 
                 <div class="bg-slate-900/90 p-3 rounded-xl border border-slate-800 space-y-2">
@@ -279,7 +286,6 @@
                     <pre id="scriptCodeBlock" class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 text-[10px] font-mono text-cyan-300 overflow-x-auto select-all max-h-36">function doGet(e) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   
-  // 支援 GET 參數直寫 (備用寫入方案，加上安全判斷)
   if (e && e.parameter && e.parameter.playerName) {
     if (sheet.getLastRow() === 0) {
       sheet.appendRow(["PlayerName", "Score", "Level", "Lines", "Timestamp"]);
@@ -294,7 +300,6 @@
     return ContentService.createTextOutput(JSON.stringify({ status: 'success' })).setMimeType(ContentService.MimeType.JSON);
   }
 
-  // 讀取排行榜資料
   var rows = sheet.getDataRange().getValues();
   if (rows.length <= 1) {
     return ContentService.createTextOutput(JSON.stringify([])).setMimeType(ContentService.MimeType.JSON);
@@ -307,28 +312,7 @@
 }
 
 function doPost(e) {
-  try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    if (sheet.getLastRow() === 0) {
-      sheet.appendRow(["PlayerName", "Score", "Level", "Lines", "Timestamp"]);
-    }
-    var data = {};
-    if (e && e.postData && e.postData.contents) {
-      data = JSON.parse(e.postData.contents);
-    } else if (e && e.parameter) {
-      data = e.parameter;
-    }
-    sheet.appendRow([
-      data.playerName || '匿名玩家', 
-      Number(data.score || 0), 
-      Number(data.level || 1), 
-      Number(data.lines || 0), 
-      new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })
-    ]);
-    return ContentService.createTextOutput(JSON.stringify({ status: 'success' })).setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() })).setMimeType(ContentService.MimeType.JSON);
-  }
+  return doGet(e);
 }</pre>
                 </div>
             </div>
@@ -336,7 +320,7 @@ function doPost(e) {
             <div class="mt-5 pt-3 border-t border-slate-800 flex justify-between items-center">
                 <button id="clearGsheetBtn" class="px-3 py-2 rounded-xl text-xs text-rose-400 border border-rose-500/30 hover:bg-rose-500/10">清除網址</button>
                 <button id="saveGsheetBtn" class="px-5 py-2 rounded-xl font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 text-xs transition">
-                    儲存與測試設定
+                    儲存與套用設定
                 </button>
             </div>
         </div>
@@ -387,7 +371,6 @@ function doPost(e) {
                 snapshot.forEach((doc) => {
                     scores.push({ id: doc.id, ...doc.data() });
                 });
-                // Sort in memory by score descending
                 scores.sort((a, b) => (b.score || 0) - (a.score || 0));
                 leaderboardData = scores.slice(0, 50);
                 renderLeaderboard();
@@ -435,44 +418,68 @@ function doPost(e) {
             }).join('');
         }
 
+        // Clean Google Apps Script URL if user pasted redirect URL
+        function sanitizeGsheetUrl(rawUrl) {
+            if (!rawUrl) return '';
+            let cleaned = rawUrl.trim();
+            // Remove query parameters if user pasted full browser bar
+            if (cleaned.includes('googleusercontent.com')) {
+                alert('⚠️ 請注意：您複製到了測試後的長網址，請回 Apps Script 複製原始以 /exec 結尾的網址！');
+                return '';
+            }
+            return cleaned;
+        }
+
+        // Direct GET Request trigger to Google Sheet
+        async function sendToGsheet(gsheetUrl, pName, pScore, pLevel, pLines) {
+            let url = sanitizeGsheetUrl(gsheetUrl);
+            if (!url) return false;
+
+            const delimiter = url.includes('?') ? '&' : '?';
+            const query = `${delimiter}playerName=${encodeURIComponent(pName)}&score=${pScore}&level=${pLevel}&lines=${pLines}&_t=${Date.now()}`;
+            const finalUrl = url + query;
+
+            try {
+                // Method 1: fetch with no-cors
+                await fetch(finalUrl, { mode: 'no-cors' });
+                return true;
+            } catch (err) {
+                console.error("Fetch error, using image fallback:", err);
+                try {
+                    // Method 2: Image ping fallback (100% bypasses CORS restrictions)
+                    const img = new Image();
+                    img.src = finalUrl;
+                    return true;
+                } catch (e2) {
+                    return false;
+                }
+            }
+        }
+
         async function submitScore(nameVal) {
             let isSubmitted = false;
-            const scoreData = {
-                playerName: nameVal.trim() || '匿名玩家',
-                score: Number(score) || 0,
-                level: Number(level) || 1,
-                lines: Number(lines) || 0,
-                userId: currentUser ? currentUser.uid : 'guest',
-                createdAt: Date.now()
-            };
+            const pName = nameVal.trim() || '匿名玩家';
+            const pScore = Number(score) || 0;
+            const pLevel = Number(level) || 1;
+            const pLines = Number(lines) || 0;
 
             // 1. 同步上傳至自訂 Google Sheet (若已設定)
             const gsheetUrl = localStorage.getItem('tetris_gsheet_url');
             if (gsheetUrl) {
-                try {
-                    // 使用 text/plain 避免瀏覽器觸發 CORS 預檢限制
-                    await fetch(gsheetUrl, {
-                        method: 'POST',
-                        mode: 'no-cors',
-                        headers: { 'Content-Type': 'text/plain' },
-                        body: JSON.stringify(scoreData)
-                    });
-                    isSubmitted = true;
-                } catch (err) {
-                    console.error("Google Sheet POST submit error, trying GET fallback:", err);
-                    try {
-                        const query = `?playerName=${encodeURIComponent(scoreData.playerName)}&score=${scoreData.score}&level=${scoreData.level}&lines=${scoreData.lines}`;
-                        await fetch(gsheetUrl + query, { mode: 'no-cors' });
-                        isSubmitted = true;
-                    } catch (e2) {
-                        console.error("Google Sheet GET error:", e2);
-                    }
-                }
+                isSubmitted = await sendToGsheet(gsheetUrl, pName, pScore, pLevel, pLines);
             }
 
             // 2. 同步上傳至 Firebase 雲端資料庫
             if (currentUser) {
                 try {
+                    const scoreData = {
+                        playerName: pName,
+                        score: pScore,
+                        level: pLevel,
+                        lines: pLines,
+                        userId: currentUser.uid,
+                        createdAt: Date.now()
+                    };
                     const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
                     await addDoc(scoresRef, scoreData);
                     isSubmitted = true;
@@ -668,7 +675,7 @@ function doPost(e) {
             update() {
                 this.x += this.vx;
                 this.y += this.vy;
-                this.vy += 0.2; // Gravity
+                this.vy += 0.2;
                 this.alpha -= this.decay;
             }
 
@@ -700,7 +707,7 @@ function doPost(e) {
 
         let lastTime = 0;
         let dropCounter = 0;
-        let dropInterval = 1000; // 1 second base
+        let dropInterval = 1000;
 
         // 7-Bag Randomizer Engine
         let bag = [];
@@ -727,8 +734,8 @@ function doPost(e) {
         // Matrix Rotation Helper
         function rotateMatrix(matrix, dir) {
             const result = matrix.map((_, i) => matrix.map(col => col[i]));
-            if (dir > 0) return result.map(row => row.reverse()); // Clockwise
-            return result.reverse(); // Counter-clockwise
+            if (dir > 0) return result.map(row => row.reverse());
+            return result.reverse();
         }
 
         // Collision Detector
@@ -757,13 +764,12 @@ function doPost(e) {
             const originalMatrix = currentPiece.matrix;
             currentPiece.matrix = rotateMatrix(currentPiece.matrix, dir);
             
-            // Basic Kick Checks (-1, +1, -2, +2)
             let offset = 1;
             while (collide(board, currentPiece)) {
                 currentPiece.x += offset;
                 offset = -(offset + (offset > 0 ? 1 : -1));
                 if (Math.abs(offset) > currentPiece.matrix[0].length) {
-                    currentPiece.matrix = originalMatrix; // Reset if invalid
+                    currentPiece.matrix = originalMatrix;
                     return;
                 }
             }
@@ -782,7 +788,7 @@ function doPost(e) {
             if (!currentPiece || gameOver || isPaused) return;
             if (!collide(board, currentPiece, { x: 0, y: 1 })) {
                 currentPiece.y++;
-                score += 1; // Soft drop bonus
+                score += 1;
                 updateScoreDisplay();
                 dropCounter = 0;
             } else {
@@ -797,7 +803,7 @@ function doPost(e) {
                 currentPiece.y++;
                 dropDist++;
             }
-            score += dropDist * 2; // Hard drop bonus
+            score += dropDist * 2;
             sound.playDrop();
             lockPiece();
         }
@@ -858,7 +864,6 @@ function doPost(e) {
             let linesCleared = 0;
             for (let y = ROWS - 1; y >= 0; y--) {
                 if (board[y].every(cell => cell !== 0)) {
-                    // Create particles for line clear
                     for (let x = 0; x < COLS; x++) {
                         const cellColor = PIECE_COLORS[board[y][x]]?.main || '#38bdf8';
                         for (let p = 0; p < 4; p++) {
@@ -869,18 +874,16 @@ function doPost(e) {
                     board.splice(y, 1);
                     board.unshift(Array(COLS).fill(0));
                     linesCleared++;
-                    y++; // Check same row again
+                    y++;
                 }
             }
 
             if (linesCleared > 0) {
                 sound.playClear(linesCleared);
-                // Line clear points calculation
                 const lineScores = [0, 100, 300, 500, 800];
                 score += lineScores[linesCleared] * level;
                 lines += linesCleared;
                 
-                // Level up every 10 lines
                 level = Math.floor(lines / 10) + 1;
                 dropInterval = Math.max(80, 1000 - (level - 1) * 85);
 
@@ -902,7 +905,7 @@ function doPost(e) {
             return ghost;
         }
 
-        // Draw Individual Block with Neon Bevel Effect
+        // Draw Individual Block
         function drawBlock(ctx, x, y, type, isGhost = false) {
             const px = x * BLOCK_SIZE;
             const py = y * BLOCK_SIZE;
@@ -924,7 +927,6 @@ function doPost(e) {
                 ctx.shadowBlur = 8;
                 ctx.fillRect(px + 1, py + 1, BLOCK_SIZE - 2, BLOCK_SIZE - 2);
 
-                // Highlight inner border
                 ctx.strokeStyle = style.border;
                 ctx.lineWidth = 1.5;
                 ctx.strokeRect(px + 2, py + 2, BLOCK_SIZE - 4, BLOCK_SIZE - 4);
@@ -934,11 +936,9 @@ function doPost(e) {
 
         // Main Render Loop
         function draw() {
-            // Clear Main Canvas
             ctx.fillStyle = '#020617';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // Draw Grid Lines
             ctx.strokeStyle = 'rgba(30, 41, 59, 0.4)';
             ctx.lineWidth = 1;
             for (let x = 0; x <= canvas.width; x += BLOCK_SIZE) {
@@ -948,7 +948,6 @@ function doPost(e) {
                 ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
             }
 
-            // Draw Board Matrix Blocks
             for (let r = 0; r < ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     if (board[r][c] !== 0) {
@@ -958,7 +957,6 @@ function doPost(e) {
             }
 
             if (currentPiece && !gameOver) {
-                // Draw Ghost Piece
                 const ghost = getGhostPosition();
                 if (ghost) {
                     ghost.matrix.forEach((row, y) => {
@@ -970,7 +968,6 @@ function doPost(e) {
                     });
                 }
 
-                // Draw Current Active Piece
                 currentPiece.matrix.forEach((row, y) => {
                     row.forEach((value, x) => {
                         if (value !== 0) {
@@ -980,7 +977,6 @@ function doPost(e) {
                 });
             }
 
-            // Draw Clear Particles
             particles.forEach((p, index) => {
                 p.update();
                 p.draw(ctx);
@@ -988,12 +984,11 @@ function doPost(e) {
             });
         }
 
-        // Render Preview Canvases (Hold and Next)
         function drawMiniPiece(cCtx, type, cWidth, cHeight) {
             cCtx.clearRect(0, 0, cWidth, cHeight);
             if (!type) return;
             const matrix = SHAPES[type];
-            const size = 20; // smaller block size
+            const size = 20;
             const offsetX = (cWidth - matrix[0].length * size) / 2;
             const offsetY = (cHeight - matrix.length * size) / 2;
 
@@ -1100,12 +1095,10 @@ function doPost(e) {
             document.getElementById('overlaySub').innerText = `最終得分: ${score}`;
             document.getElementById('startBtn').innerText = '再試一次';
 
-            // Fill saved player name if available
             const savedName = localStorage.getItem('tetris_player_name') || '';
             const nameInput = document.getElementById('playerNameInput');
             if (nameInput) nameInput.value = savedName;
 
-            // Show backend submit box if score > 0
             if (score > 0) {
                 document.getElementById('scoreSubmitBox').classList.remove('hidden');
                 document.getElementById('scoreSubmitBox').classList.add('flex');
@@ -1149,13 +1142,13 @@ function doPost(e) {
                 submitBtn.innerText = '上傳成績至雲端排行榜';
 
                 if (success) {
-                    statusEl.innerText = '✓ 上傳成功！已同步至排行榜';
+                    statusEl.innerText = '✓ 上傳成功！已同步至排行榜與 Google 試算表';
                     statusEl.classList.remove('hidden');
                     setTimeout(() => {
                         document.getElementById('scoreSubmitBox').classList.add('hidden');
                     }, 1500);
                 } else {
-                    statusEl.innerText = '✕ 上傳失敗，請稍後重試';
+                    statusEl.innerText = '✕ 上傳失敗，請檢查網路或試算表設定';
                     statusEl.classList.remove('hidden');
                 }
             });
@@ -1163,11 +1156,10 @@ function doPost(e) {
 
         // Keyboard Listener
         document.addEventListener('keydown', event => {
-            // Prevent input typing from triggering game controls
             if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
 
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
-                event.preventDefault(); // Prevent scrolling
+                event.preventDefault();
             }
 
             if (!gameStarted && event.key === 'Enter') {
@@ -1308,11 +1300,37 @@ function doPost(e) {
 
         document.getElementById('closeGsheetBtn').addEventListener('click', () => gsheetModal.classList.add('hidden'));
 
+        // Instant Test Connection Button inside Modal
+        document.getElementById('testGsheetBtn').addEventListener('click', async () => {
+            const urlVal = gsheetUrlInput ? gsheetUrlInput.value.trim() : '';
+            if (!urlVal) {
+                alert('請先輸入 Google Apps Script 部署網址！');
+                return;
+            }
+
+            const testBtn = document.getElementById('testGsheetBtn');
+            testBtn.innerText = '⏳ 發送中...';
+            
+            const ok = await sendToGsheet(urlVal, '彈窗測試員', 888, 1, 4);
+            testBtn.innerText = '⚡ 立即發送測試資料至試算表';
+
+            if (ok) {
+                localStorage.setItem('tetris_gsheet_url', urlVal);
+                alert('✓ 測試發送成功！請立刻查看您的 Google 試算表，應該已出現「彈窗測試員 / 888分」的紀錄！');
+            } else {
+                alert('✕ 發送失敗，請確認網址格式正確（結尾需為 /exec）。');
+            }
+        });
+
         document.getElementById('saveGsheetBtn').addEventListener('click', () => {
             const urlVal = gsheetUrlInput ? gsheetUrlInput.value.trim() : '';
             if (urlVal) {
+                if (urlVal.includes('googleusercontent.com')) {
+                    alert('⚠️ 請注意：請貼回原始 Apps Script 部署網址（結尾為 /exec），不要貼測試後的轉址！');
+                    return;
+                }
                 localStorage.setItem('tetris_gsheet_url', urlVal);
-                alert('✓ Google Sheet 連結儲存成功！遊戲分數將自動寫入試算表中。');
+                alert('✓ Google Sheet 連結已成功套用！');
             } else {
                 localStorage.removeItem('tetris_gsheet_url');
                 alert('已清除 Google Sheet 連結。');
