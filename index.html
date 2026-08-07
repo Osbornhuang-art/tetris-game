@@ -26,10 +26,6 @@
             box-shadow: 0 0 15px rgba(6, 182, 212, 0.5);
         }
 
-        .neon-glow-magenta {
-            box-shadow: 0 0 15px rgba(236, 72, 153, 0.5);
-        }
-
         .neon-text-cyan {
             text-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
         }
@@ -114,10 +110,11 @@
             <div class="glass-panel p-1.5 sm:p-2 rounded-2xl neon-glow-cyan relative overflow-hidden">
                 <canvas id="tetrisCanvas" width="240" height="480" class="block rounded-lg bg-slate-950/80 w-[180px] h-[360px] sm:w-[240px] sm:h-[480px]"></canvas>
                 
-                <!-- 遊戲結束/暫停 覆蓋層 -->
-                <div id="gameOverlay" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center hidden z-10 rounded-2xl">
-                    <h2 id="overlayTitle" class="text-2xl sm:text-3xl font-black text-rose-500 mb-2 neon-text-pink">GAME OVER</h2>
-                    <p id="overlaySub" class="text-xs text-slate-300 mb-4">最終得分: <span id="finalScore" class="text-cyan-400 font-bold">0</span></p>
+                <!-- 遊戲開始 / 結束 / 暫停 覆蓋層 (移除預設 hidden) -->
+                <div id="gameOverlay" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center z-10 rounded-2xl">
+                    <h2 id="overlayTitle" class="text-xl sm:text-2xl font-black text-cyan-400 mb-1 neon-text-cyan">TETRIS CYBER</h2>
+                    <p id="overlaySub" class="text-xs text-slate-300 mb-4">準備好挑戰高分了嗎？</p>
+                    <p id="finalScoreContainer" class="text-xs text-slate-300 mb-4 hidden">最終得分: <span id="finalScore" class="text-cyan-400 font-bold">0</span></p>
                     <button id="startBtn" class="px-6 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-xl shadow-lg shadow-cyan-500/30 transition transform hover:scale-105 active:scale-95 text-sm sm:text-base">
                         開始遊戲
                     </button>
@@ -136,7 +133,7 @@
         </div>
     </main>
 
-    <!-- 手機觸控操作區 (僅行動裝置優化) -->
+    <!-- 手機觸控操作區 -->
     <div class="w-full max-w-lg mt-3 sm:mt-4 grid grid-cols-5 gap-1.5 px-2">
         <button id="touchHold" class="btn-touch glass-panel py-3 rounded-xl text-center text-xs font-bold text-slate-300 hover:bg-slate-800">
             HOLD<br><span class="text-[9px] text-slate-500">保留</span>
@@ -160,7 +157,7 @@
         </div>
     </div>
 
-    <!-- 線上排行榜彈窗 Modal -->
+    <!-- 線上排行榜 Modal -->
     <div id="leaderboardModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden">
         <div class="glass-panel w-full max-w-md p-5 rounded-2xl border border-slate-700 shadow-2xl relative">
             <button id="closeLeaderboardBtn" class="absolute top-3 right-3 text-slate-400 hover:text-white text-xl">✕</button>
@@ -173,7 +170,7 @@
         </div>
     </div>
 
-    <!-- 分數提交彈窗 Modal -->
+    <!-- 分數提交 Modal -->
     <div id="submitModal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden">
         <div class="glass-panel w-full max-w-sm p-5 rounded-2xl border border-cyan-500/40 text-center">
             <h3 class="text-lg font-bold text-cyan-400 mb-1">🎉 創下好成績！</h3>
@@ -201,7 +198,7 @@
     </div>
 
     <script>
-        // --- 1. Web Audio API 音效合成引擎 (免載入外部音檔) ---
+        // --- 1. Web Audio API 音效合成引擎 ---
         class SoundEngine {
             constructor() {
                 this.ctx = null;
@@ -269,10 +266,10 @@
                 const osc = this.ctx.createOscillator();
                 const gain = this.ctx.createGain();
                 osc.type = 'triangle';
-                osc.frequency.setValueAtTime(523.25, now); // C5
-                osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
-                osc.frequency.setValueAtTime(783.99, now + 0.16); // G5
-                osc.frequency.setValueAtTime(1046.50, now + 0.24); // C6
+                osc.frequency.setValueAtTime(523.25, now);
+                osc.frequency.setValueAtTime(659.25, now + 0.08);
+                osc.frequency.setValueAtTime(783.99, now + 0.16);
+                osc.frequency.setValueAtTime(1046.50, now + 0.24);
                 gain.gain.setValueAtTime(0.3, now);
                 gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
                 osc.connect(gain);
@@ -437,7 +434,7 @@
             const oldShape = currentPiece.shape;
             currentPiece.shape = rotate(currentPiece.shape);
             
-            // Wall Kick 簡單避震位移
+            // Wall Kick 避震位移
             let offset = 1;
             while (collide(board, currentPiece)) {
                 currentPiece.x += offset;
@@ -517,7 +514,7 @@
                 const row = board.splice(r, 1)[0].fill(0);
                 board.unshift(row);
                 linesCleared++;
-                r++; // 重新檢查同一個行號
+                r++;
             }
 
             if (linesCleared > 0) {
@@ -526,7 +523,6 @@
                 const scoreAdd = [0, 100, 300, 500, 800][linesCleared] * level;
                 score += scoreAdd;
 
-                // 升級機制
                 level = Math.floor(lines / 10) + 1;
                 dropInterval = Math.max(100, 1000 - (level - 1) * 85);
 
@@ -551,7 +547,6 @@
             } else {
                 ctx.fillStyle = color;
                 ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
-                // 內陰影/高光 霓虹立體感
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
                 ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE, 3);
                 ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, 3, BLOCK_SIZE);
@@ -565,7 +560,7 @@
         function drawBoard() {
             mainCtx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
             
-            // 繪製背景網格
+            // 背景網格
             mainCtx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
             mainCtx.lineWidth = 1;
             for (let r = 0; r < ROWS; r++) {
@@ -574,7 +569,7 @@
                 }
             }
 
-            // 繪製固定的方塊
+            // 固定方塊
             for (let r = 0; r < ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     if (board[r][c] !== 0) {
@@ -583,9 +578,8 @@
                 }
             }
 
-            // 繪製當前方塊與陰影 (Ghost Piece)
+            // 當前方塊與陰影
             if (currentPiece && !isGameOver) {
-                // 計算落點 Ghost y
                 let ghostY = currentPiece.y;
                 while (!collide(board, currentPiece, { x: 0, y: ghostY - currentPiece.y + 1 })) {
                     ghostY++;
@@ -646,7 +640,7 @@
             document.getElementById('linesText').innerText = lines;
         }
 
-        // --- 4. 預設內建 Google Sheet 試算表 Web App 網址 ---
+        // --- 4. 內建 Google Sheet 試算表 Web App 網址 ---
         const DEFAULT_GSHEET_URL = "https://script.google.com/macros/s/AKfycbwCZh9NYW6b167QxJkFwM1Cy2l2-vPbJ3RNxjmIV3hzcw2ANHuVf7331JOTe152r9fSuQ/exec";
 
         function sanitizeUrl(raw) {
@@ -668,7 +662,7 @@
             return new Promise((resolve) => {
                 const img = new Image();
                 img.onload = () => resolve(true);
-                img.onerror = () => resolve(true); // 避免 CORS 阻擋導致失敗
+                img.onerror = () => resolve(true);
                 img.src = finalUrl;
                 setTimeout(() => resolve(true), 1200);
             });
@@ -695,7 +689,6 @@
                     return;
                 }
 
-                // 排序並取 Top 10
                 data.sort((a, b) => (Number(b.Score) || 0) - (Number(a.Score) || 0));
                 const top10 = data.slice(0, 10);
 
@@ -723,10 +716,11 @@
             sounds.playGameOver();
             document.getElementById('finalScore').innerText = score;
             document.getElementById('overlayTitle').innerText = 'GAME OVER';
+            document.getElementById('overlaySub').innerText = '挑戰結束！';
+            document.getElementById('finalScoreContainer').classList.remove('hidden');
             document.getElementById('startBtn').innerText = '再玩一次';
             document.getElementById('gameOverlay').classList.remove('hidden');
 
-            // 如果得分 > 0，跳出暱稱上傳視窗
             if (score > 0) {
                 document.getElementById('submitScoreVal').innerText = score;
                 document.getElementById('playerNameInput').value = localStorage.getItem('tetris_player_name') || '';
@@ -787,6 +781,8 @@
             document.getElementById('pauseIcon').innerText = isPaused ? '▶️' : '⏸️';
             if (isPaused) {
                 document.getElementById('overlayTitle').innerText = 'PAUSED';
+                document.getElementById('overlaySub').innerText = '遊戲已暫停';
+                document.getElementById('finalScoreContainer').classList.remove('hidden');
                 document.getElementById('finalScore').innerText = score;
                 document.getElementById('startBtn').innerText = '繼續遊戲';
                 document.getElementById('gameOverlay').classList.remove('hidden');
@@ -893,9 +889,11 @@
             setTimeout(() => { btn.innerText = '⚡ 發送測試資料'; }, 2000);
         });
 
-        // 初始化 High Score 與 遊戲循環
+        // 初始化 High Score 與 預覽隊列
         document.getElementById('highScoreText').innerText = highScore;
         updateStatsUI();
+        refillQueue();
+        drawNextQueue();
         requestAnimationFrame(update);
     </script>
 </body>
